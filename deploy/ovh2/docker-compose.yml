@@ -1,0 +1,61 @@
+# vm2api 生产部署（ovh2:/opt/vm2api）
+# 镜像来自阿里云 ACR，版本由同目录 .env 里的 VM2API_IMAGE_TAG 固定，禁止用 latest 上线。
+# 升级/回滚：./deploy.sh vN（本地仓库 deploy/ovh2/deploy.sh）
+services:
+  vm2api:
+    image: ${VM2API_IMAGE:-registry.cn-shanghai.aliyuncs.com/hxh_ai/vm2api}:${VM2API_IMAGE_TAG:?VM2API_IMAGE_TAG 未设置}
+    container_name: ${VM2API_CONTAINER_NAME:-vm2api}
+    restart: unless-stopped
+    init: true
+    # 槽位 egress 网桥 / iptables 需要宿主网络；8787 由 ufw 挡在公网之外
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    env_file:
+      - .env
+    environment:
+      KIN_PROJECT_ROOT: /opt/vm2api
+      KIN_DATA_DIR: /opt/vm2api/data
+      KIN_KERNEL_BIN: /opt/vm2api/bin/kin-kernel
+      KIN_EGRESS_BIN: /opt/vm2api/bin/kin-egress
+      KIN_WORKER_BIN: /opt/vm2api/bin/kin-worker
+      KIN_CODEX_KERNEL_BIN: /opt/vm2api/bin/kin-codex-kernel
+      KIN_OAUTH_AUTH_BIN: /opt/vm2api/bin/kin-oauth-auth
+      KIN_COMPUTER_BIN: ${KIN_COMPUTER_BIN:-/opt/vm2api/bin/kin-computer}
+      KIN_AUTO_SYNC_WRAP: ${KIN_AUTO_SYNC_WRAP:-1}
+      VM2API_CONTAINER_NAME: ${VM2API_CONTAINER_NAME:-vm2api}
+      VM2API_HOST_ROOT: ${VM2API_HOST_ROOT:-}
+      HOST: ${HOST:-0.0.0.0}
+      PORT: ${PORT:-8787}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # CRAG 宿主订阅身份（v1.4.107+，与上游 docker-compose.yml 保持一致）
+      - type: bind
+        source: /etc/machine-id
+        target: /run/crag-host-machine-id
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./vms:/opt/vm2api/vms
+      - ./data:/opt/vm2api/data
+      - ./bin:/opt/vm2api/bin
+      - ./share:/opt/vm2api/share
+      - ./src/config:/opt/vm2api/src/config
+    ulimits:
+      nofile:
+        soft: 1048576
+        hard: 1048576
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8787/health', timeout=5).status == 200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: "100m"
+        max-file: "5"

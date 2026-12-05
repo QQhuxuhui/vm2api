@@ -13,6 +13,9 @@ RUN pnpm build
 
 FROM --platform=$BUILDPLATFORM golang:1.25-bookworm AS helpers
 ENV CGO_ENABLED=0 GOOS=linux GOARCH=amd64
+# 可选：构建期 Go 模块镜像（不传则保持 Go 默认）
+ARG GOPROXY
+ARG GOSUMDB
 WORKDIR /src
 COPY api-kernel/go.mod api-kernel/go.sum ./api-kernel/
 COPY redact/go.mod redact/go.sum ./redact/
@@ -30,6 +33,9 @@ RUN RUSTUP_TOOLCHAIN="${RUST_VERSION}" cargo build --release --locked --bin kin-
   && cp target/release/kin-scheduler /out/kin-scheduler
 
 FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS payload
+# 可选：让 Node 原生 fetch 走 HTTP(S)_PROXY（=1 开启）；VM2API_PAYLOAD_BASE_URL 可指向镜像站
+ARG NODE_USE_ENV_PROXY
+ARG VM2API_PAYLOAD_BASE_URL
 WORKDIR /src
 COPY deploy/payload.json deploy/payload.json
 COPY scripts/fetch-payload.mjs scripts/fetch-payload.mjs
